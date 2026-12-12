@@ -11,7 +11,41 @@ img.full{width:100%;border-radius:8px}
 .scroll img{display:block;height:220px;width:auto;image-rendering:pixelated}
 .raw img{height:420px;image-rendering:auto}
 a{color:#8fc7ff}
+.grid{display:flex;flex-wrap:wrap;gap:8px}.cel{flex:1 1 160px;max-width:340px}.cel canvas{width:100%;height:auto;border-radius:8px;display:block}.lab{font-size:13px;color:#c9cbd1;margin-top:2px}
 </style></head><body><main>
+<h1>Crudos animados</h1>
+<p>Cada celda se recorta tal cual de la imagen cruda (12 columnas × 3 filas) y se reproduce con sus tiempos. Sin limpiar ni reescalar a píxel.</p>
+<div id="anims"></div>
+<script>
+const T={a:[["Patada de hacha",[200,130,50,60,60,180,40,230,120,60,80,260]],["Uppercut",[200,110,50,130,60,120,40,200,110,60,90,260]],["Golpe",[120,70,60,70,120,120,120,100,100,60,100,260]]],
+b:[["Arco",[200,90,70,110,160,140,60,110,90,80,80,260]],["Cuchillos",[200,80,120,40,90,100,40,180,90,60,90,260]],["Idle",[140,120,120,120,120,120,120,120,120,120,120,140]]]};
+const HOJAS=[["Animaciones tanda A","crudos/anim_tanda_a.webp","a"],["Ropa jirai tanda A","crudos/ropa_tanda_a.webp","a"],
+["Animaciones tanda B","crudos/anim_tanda_b.webp","b"],["Ropa jirai tanda B","crudos/ropa_tanda_b.webp","b"]];
+const raiz=document.getElementById("anims");
+for(const [tit,src,g] of HOJAS){
+  const h=document.createElement("h2");h.textContent=tit;raiz.appendChild(h);
+  const fila=document.createElement("div");fila.className="grid";raiz.appendChild(fila);
+  const img=new Image();img.src=src;
+  T[g].forEach(([nombre,ms],r)=>{
+    const box=document.createElement("div");box.className="cel";
+    const c=document.createElement("canvas");c.width=c.height=340;
+    const l=document.createElement("div");l.className="lab";l.textContent=nombre;
+    box.append(c,l);fila.appendChild(box);
+    const ctx=c.getContext("2d");let f=0;
+    function paso(){
+      if(img.complete&&img.naturalWidth){
+        const cw=img.naturalWidth/12,ch=img.naturalHeight/3;
+        ctx.fillStyle="#6f7b81";ctx.fillRect(0,0,340,340);
+        ctx.drawImage(img,f*cw,r*ch,cw,ch,0,0,340,340);
+        l.textContent=nombre+" · frame "+(f+1)+"/12";
+        setTimeout(()=>{f=(f+1)%12;paso();},ms[f]);
+      } else setTimeout(paso,200);
+    }
+    paso();
+  });
+}
+</script>
+<hr style="margin:34px 0;border-color:#333">
 <h1>Crudos de Nano Banana 3 (sin procesar)</h1>
 <p>Tal cual salieron de fal, píxel a píxel (WebP sin pérdida, comprobado idéntico al PNG). Desliza a los lados; toca "abrir" para verlo a tamaño completo y hacer zoom.</p>
 <h2>Animaciones · tanda A (patada de hacha, uppercut, golpe)</h2>
