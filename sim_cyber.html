@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulación cyberpunk</title>
+<style>
+body{margin:0;background:#1b1d22;color:#e8e8ea;font:15px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0}
+p,li{color:#c9cbd1}
+canvas{width:100%;aspect-ratio:960/440;display:block;border-radius:10px;background:#7a8188}
+#paso{font-size:14px;color:#ffd27a;min-height:20px;margin-top:6px}
+a{color:#8fc7ff}
+</style></head><body><main>
+<h1>Simulación · set cyberpunk (crudos de Nano Banana 3)</h1>
+<p>Sprites tal cual salieron (solo se quita el fondo). Vida, desplazamientos y VFX van por código: imágenes residuales, destello al recibir, parón de impacto y temblor. Sin dibujos de efectos.</p>
+<p>Pieza de cada luchadora (cada prenda viene puesta sobre el cuerpo base, como pediste):
+<select id="sL"></select> vs <select id="sR"></select></p>
+<canvas id="c"></canvas>
+<div id="paso"></div>
+<p><a href="./">← volver a las previews</a></p>
+<script>
+const cv=document.getElementById("c"),ctx=cv.getContext("2d"),pasoEl=document.getElementById("paso");
+const W=960,H=440,SUELO=370,CELDA=300,SUELO_CEL=174/180;
+function ajustar(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;}
+ajustar();addEventListener("resize",ajustar);
+
+const PIEZAS={cuerpo:"Cuerpo base",pelo:"Pelo",camiseta:"Camiseta",pantalon:"Pantalón",calzado:"Calzado"};
+const ANIM={
+  patada:{fila:0,ms:[200,110,120,80,60,180,40,200,80,90,100,260]},
+  idle:{fila:1,ms:[140,120,120,140,120,120,140,120,120,120,120,140],loop:true},
+  golpe:{fila:2,ms:[120,70,60,90,110,130,120,100,100,60,100,260]},
+};
+const HOJA={};for(const k in PIEZAS){HOJA[k]=new Image();HOJA[k].src="cyber/"+k+".webp";}
+const pieza={L:"camiseta",R:"pelo"};
+
+for(const lado of ["L","R"]){const sel=document.getElementById("s"+lado);
+  for(const k in PIEZAS){const o=document.createElement("option");o.value=k;o.textContent=PIEZAS[k];sel.appendChild(o);}
+  sel.value=pieza[lado];sel.onchange=()=>{pieza[lado]=sel.value;};}
+// ---------- reloj de juego (todo se para durante el parón de impacto) ----------
+let ahora=0,paron=0;const tareas=[];
+function cada(fn){tareas.push(fn);}           // fn(dt) -> true cuando acaba
+const espera=ms=>new Promise(r=>{let t=0;cada(dt=>{t+=dt;if(t>=ms){r();return true;}});});
+
+function luchador(nombre,x,dir,color){
+  const c=document.createElement("canvas");c.width=c.height=CELDA;
+  return{nombre,x,base:x,dir,color,anim:"idle",f:0,t:0,flash:0,cb:{},fin:null,vida:100,vidaLenta:100,
+         mov:null,fantasmas:[],ultimaX:x,lienzo:c,lctx:c.getContext("2d"),tFant:0};
+}
+const L=luchador("A",300,1,"#7fd0ff"),R=luchador("B",660,-1,"#ff8fb5");
+
+function jugar(p,anim,eventos={}){
+  if(p.fin){const r=p.fin;p.fin=null;r();}      // la animación anterior termina (no se queda colgada)
+  return new Promise(res=>{p.anim=anim;p.f=0;p.t=0;p.cb=eventos;p.fin=res;});
+}
+function mover(p,b,ms){                          // un solo movimiento por luchador: el nuevo sustituye al anterior
+  if(p.mov)p.mov.res();
+  return new Promise(res=>{p.mov={a:p.x,b,ms,t:0,res};});
+}
+function aIdle(p){if(p.fin){const r=p.fin;p.fin=null;r();}p.anim="idle";p.f=0;p.t=0;p.cb={};}
+const suave=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+
+function golpear(def,danio,fuerte){
+  def.flash=1;paron=fuerte?110:70;
+  sacudida=fuerte?12:6;
+  def.vida=Math.max(0,def.vida-danio);
+  numeros.push({x:def.x,y:SUELO-215,t:0,txt:String(danio),fuerte});
+  const tok={};def.tok=tok;jugar(def,"golpe").then(()=>{if(def.tok===tok&&def.anim==="golpe")aIdle(def);});
+  mover(def,def.x-def.dir*(fuerte?70:40),240);
+}
+const proy=[],numeros=[];let sacudida=0;
+function disparar(at,def,tipo,danio){
+  proy.push({tipo,x:at.x+at.dir*70,y:SUELO-118,vx:at.dir*(tipo==="flecha"?1.1:0.9),def,danio,rastro:[]});
+}
+
+async function guion(){
+  while(true){
+    L.vida=L.vidaLenta=R.vida=R.vidaLenta=100;L.x=L.base;R.x=R.base;
+    pasoEl.textContent="Idle";await espera(1500);
+    for(let vuelta=0;vuelta<2;vuelta++){
+      pasoEl.textContent="Ataca (patada)";
+      await mover(L,R.x-150,260);
+      await jugar(L,"patada",{7:()=>golpear(R,26,true)});
+      pasoEl.textContent="Vuelve";
+      aIdle(L);await Promise.all([mover(L,L.base,420),mover(R,R.base,420)]);
+      pasoEl.textContent="Recibe daño";
+      await mover(R,L.x+150,260);
+      await jugar(R,"patada",{7:()=>golpear(L,22,true)});
+      aIdle(R);await Promise.all([mover(R,R.base,420),mover(L,L.base,420)]);
+    }
+    pasoEl.textContent="Idle";await espera(1500);
+  }
+}
+
+// ---------- actualización ----------
+function avanzar(p,dt){
+  const A=ANIM[p.anim];p.t+=dt;
+  while(p.t>=A.ms[p.f]){p.t-=A.ms[p.f];p.f++;
+    if(p.f>=12){if(A.loop||!p.fin){p.f=0;}else{p.f=11;p.cb={};const r=p.fin;p.fin=null;r();return;}}
+    if(p.cb&&p.cb[p.f])p.cb[p.f]();}
+  if(p.mov){p.mov.t+=dt;const k=Math.min(1,p.mov.t/p.mov.ms);p.x=p.mov.a+(p.mov.b-p.mov.a)*suave(k);
+    if(k>=1){const r=p.mov.res;p.mov=null;r();}}
+  p.flash=Math.max(0,p.flash-dt/160);
+  p.vidaLenta+= (p.vida-p.vidaLenta)*Math.min(1,dt/400);
+  // imágenes residuales: en movimientos rápidos (desplazamiento o frames cortos de golpe)
+  const vel=Math.abs(p.x-p.ultimaX)/Math.max(dt,1);p.ultimaX=p.x;
+  const rapido=vel>0.35||(p.anim!=="idle"&&A.ms[p.f]<=70);
+  p.tFant+=dt;
+  if(rapido&&p.tFant>=28){p.tFant=0;const c=document.createElement("canvas");c.width=c.height=CELDA;
+    c.getContext("2d").drawImage(p.lienzo,0,0);p.fantasmas.push({c,x:p.x,t:0});}
+  for(let i=p.fantasmas.length-1;i>=0;i--){p.fantasmas[i].t+=dt;if(p.fantasmas[i].t>220)p.fantasmas.splice(i,1);}
+}
+
+// ---------- dibujo ----------
+function pintarSprite(p){
+  const A=ANIM[p.anim],img=HOJA[pieza[p===L?"L":"R"]];if(!img.naturalWidth)return;const cw=img.naturalWidth/12,ch=img.naturalHeight/3;
+  const o=p.lctx;o.globalCompositeOperation="source-over";o.clearRect(0,0,CELDA,CELDA);
+  o.drawImage(img,p.f*cw,A.fila*ch,cw,ch,0,0,CELDA,CELDA);
+}
+function dibujarLuchador(p){
+  ctx.fillStyle="rgba(0,0,0,.22)";ctx.beginPath();ctx.ellipse(p.x,SUELO+2,58,10,0,0,7);ctx.fill();
+  for(const g of p.fantasmas){const k=g.t/220;ctx.save();ctx.globalAlpha=.45*(1-k);
+    ctx.translate(g.x,SUELO);ctx.scale(p.dir,1);ctx.drawImage(teñir(g.c,p.color),-CELDA/2,-CELDA*SUELO_CEL);ctx.restore();}
+  ctx.save();ctx.translate(p.x,SUELO);ctx.scale(p.dir,1);
+  ctx.drawImage(p.lienzo,-CELDA/2,-CELDA*SUELO_CEL);
+  if(p.flash>0){ctx.globalAlpha=.9*p.flash;ctx.drawImage(teñir(p.lienzo,"#ffffff"),-CELDA/2,-CELDA*SUELO_CEL);}
+  ctx.restore();
+}
+const tinte=document.createElement("canvas");tinte.width=tinte.height=CELDA;const tctx=tinte.getContext("2d");
+function teñir(src,color){tctx.globalCompositeOperation="source-over";tctx.clearRect(0,0,CELDA,CELDA);tctx.drawImage(src,0,0);
+  tctx.globalCompositeOperation="source-atop";tctx.fillStyle=color;tctx.fillRect(0,0,CELDA,CELDA);return tinte;}
+
+function barra(p,x){
+  const w=300,h=16,y=24;
+  ctx.fillStyle="#2a2d33";ctx.fillRect(x-2,y-2,w+4,h+4);
+  ctx.fillStyle="#f2f2f2";ctx.fillRect(x+(p.dir<0?w*(1-p.vidaLenta/100):0),y,w*p.vidaLenta/100,h);
+  ctx.fillStyle=p.vida>30?"#5fd37a":"#ff5a5a";ctx.fillRect(x+(p.dir<0?w*(1-p.vida/100):0),y,w*p.vida/100,h);
+  ctx.fillStyle="#fff";ctx.font="700 15px system-ui";ctx.textAlign=p.dir>0?"left":"right";
+  ctx.fillText(p.nombre+"  "+Math.round(p.vida),p.dir>0?x:x+w,y+h+18);
+}
+
+let prev=performance.now();
+function frame(now){
+  let dt=Math.max(0,Math.min(50,now-prev));prev=now;
+  if(paron>0){paron-=dt;dt=0;}                   // parón de impacto
+  ahora+=dt;
+  for(let i=tareas.length-1;i>=0;i--)if(tareas[i](dt))tareas.splice(i,1);
+  avanzar(L,dt);avanzar(R,dt);
+  pintarSprite(L);pintarSprite(R);
+  const d=cv.width/W;ctx.setTransform(d,0,0,d,0,0);
+  ctx.fillStyle="#7a8188";ctx.fillRect(0,0,W,H);
+  const s=sacudida;sacudida=Math.max(0,sacudida-(now-prev+16)*.04);
+  ctx.translate(s?(Math.random()-.5)*s:0,s?(Math.random()-.5)*s:0);
+  ctx.fillStyle="#6c7279";ctx.fillRect(-20,SUELO,W+40,H-SUELO+20);
+  const atacaL=!["idle","golpe"].includes(L.anim);
+  (atacaL?[R,L]:[L,R]).forEach(dibujarLuchador);
+  for(let i=proy.length-1;i>=0;i--){const q=proy[i];q.x+=q.vx*dt;
+    q.rastro.push(q.x);if(q.rastro.length>6)q.rastro.shift();
+    ctx.save();ctx.translate(q.x,q.y);ctx.scale(Math.sign(q.vx),1);
+    if(q.tipo==="flecha"){ctx.strokeStyle="#6b4a2a";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-40,0);ctx.lineTo(10,0);ctx.stroke();
+      ctx.fillStyle="#d8dde3";ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(6,-6);ctx.lineTo(6,6);ctx.fill();}
+    else{ctx.rotate(ahora/40);ctx.fillStyle="#dfe5ec";ctx.fillRect(-12,-3,20,6);ctx.fillStyle="#3a2a2a";ctx.fillRect(-18,-3,7,6);}
+    ctx.restore();
+    if(Math.abs(q.x-q.def.x)<40){proy.splice(i,1);golpear(q.def,q.danio,q.tipo==="flecha");}
+    else if(q.x<-60||q.x>W+60)proy.splice(i,1);}
+  for(let i=numeros.length-1;i>=0;i--){const e=numeros[i];e.t+=dt;const k=e.t/900;if(k>1){numeros.splice(i,1);continue;}
+    ctx.save();ctx.globalAlpha=1-k*k;ctx.font=`900 ${e.fuerte?38:28}px system-ui`;ctx.textAlign="center";
+    ctx.lineWidth=6;ctx.strokeStyle="#2a1020";ctx.fillStyle=e.fuerte?"#ff5a8a":"#ffd27a";
+    const y=e.y-50*k;ctx.strokeText(e.txt,e.x,y);ctx.fillText(e.txt,e.x,y);ctx.restore();}
+  ctx.setTransform(d,0,0,d,0,0);
+  barra(L,24);barra(R,W-24-300);
+  requestAnimationFrame(frame);
+}
+Promise.all(Object.values(HOJA).map(i=>i.decode().catch(()=>0))).then(()=>{requestAnimationFrame(frame);guion();});
+</script>
+</main></body></html>
