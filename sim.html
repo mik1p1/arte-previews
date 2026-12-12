@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini simulación de combate</title>
+<style>
+body{margin:0;background:#1b1d22;color:#e8e8ea;font:15px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0}
+p{color:#c9cbd1}
+canvas{width:100%;height:auto;display:block;border-radius:10px;background:#7a8188}
+#paso{font-size:14px;color:#ffd27a;min-height:20px;margin-top:6px}
+a{color:#8fc7ff}
+</style></head><body><main>
+<h1>Mini simulación · ropa jirai (crudos de Nano Banana 3)</h1>
+<p>Sprites tal cual salieron (solo se quita el fondo). El desplazamiento, los golpes, los proyectiles y los efectos van por código, como irán en el juego.</p>
+<canvas id="c" width="960" height="440"></canvas>
+<div id="paso"></div>
+<p><a href="./">← volver a las previews</a></p>
+<script>
+const cv=document.getElementById("c"),ctx=cv.getContext("2d"),pasoEl=document.getElementById("paso");
+const W=960,H=440,SUELO=360,CELDA=300;
+// hojas: 12 columnas x 3 filas, cada fila una animación
+const ANIM={
+  hacha:{hoja:"a",fila:0,ms:[200,130,50,60,60,180,40,230,120,60,80,260]},
+  uppercut:{hoja:"a",fila:1,ms:[200,110,50,130,60,120,40,200,110,60,90,260]},
+  golpe:{hoja:"a",fila:2,ms:[120,70,60,70,120,120,120,100,100,60,100,260]},
+  arco:{hoja:"b",fila:0,ms:[200,90,70,110,160,140,60,110,90,80,80,260]},
+  cuchillos:{hoja:"b",fila:1,ms:[200,80,120,40,90,100,40,180,90,60,90,260]},
+  idle:{hoja:"b",fila:2,ms:[140,120,120,120,120,120,120,120,120,120,120,140],loop:true},
+};
+const HOJA={a:new Image(),b:new Image()};
+HOJA.a.src="sim/jirai_a.webp";HOJA.b.src="sim/jirai_b.webp";
+// la línea de suelo de la guía está a 174/180 de la celda
+const SUELO_CEL=174/180;
+const off=document.createElement("canvas");off.width=off.height=CELDA;const octx=off.getContext("2d");
+
+function luchador(x,dir){return{x,base:x,dir,anim:"idle",f:0,t:0,flash:0,cb:{},fin:null};}
+const L=luchador(300,1),R=luchador(660,-1);
+const efectos=[],proy=[];let shake=0;
+
+function jugar(p,anim,eventos={}){
+  return new Promise(res=>{p.anim=anim;p.f=0;p.t=0;p.cb=eventos;p.fin=res;if(eventos[0])eventos[0]();});
+}
+function tween(p,a,b,ms,polvo){
+  return new Promise(res=>{const t0=performance.now();
+    const st=()=>{const k=Math.min(1,(performance.now()-t0)/ms),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+      p.x=a+(b-a)*e;if(polvo&&Math.random()<.5)efectos.push({tipo:"polvo",x:p.x-p.dir*30,y:SUELO,t:0,vx:-p.dir*(1+Math.random()*2)});
+      if(k<1)requestAnimationFrame(st);else res();};st();});
+}
+const espera=ms=>new Promise(r=>setTimeout(r,ms));
+
+function golpear(def,danio,fuerte){
+  def.flash=1;shake=fuerte?14:8;
+  const hx=def.x+def.dir*10,hy=SUELO-110;
+  efectos.push({tipo:"impacto",x:hx,y:hy,t:0,fuerte});
+  efectos.push({tipo:"num",x:def.x,y:SUELO-210,t:0,txt:String(danio),fuerte});
+  jugar(def,"golpe").then(()=>{def.anim="idle";def.f=0;def.t=0;});
+  tween(def,def.x,def.x-def.dir*(fuerte?60:35),220);
+}
+function disparar(at,def,tipo,danio){
+  proy.push({tipo,x:at.x+at.dir*60,y:SUELO-115,vx:at.dir*(tipo==="flecha"?16:13),def,danio});
+}
+
+async function guion(){
+  while(true){
+    L.x=L.base;R.x=R.base;
+    pasoEl.textContent="Idle";await espera(1600);
+    // 1 · L ataca cuerpo a cuerpo y vuelve
+    pasoEl.textContent="Ataca (patada de hacha)";
+    await tween(L,L.x,R.x-150,260,true);
+    await jugar(L,"hacha",{7:()=>golpear(R,48,true)});
+    pasoEl.textContent="Vuelve";
+    L.anim="idle";await tween(L,L.x,L.base,380,true);
+    await tween(R,R.x,R.base,300,true);
+    // 2 · recibe daño: R ataca
+    pasoEl.textContent="Recibe daño (uppercut del rival)";
+    await tween(R,R.x,L.x+150,260,true);
+    await jugar(R,"uppercut",{3:()=>golpear(L,17,false),7:()=>golpear(L,41,true)});
+    R.anim="idle";await tween(R,R.x,R.base,380,true);
+    await tween(L,L.x,L.base,300,true);
+    // 3 · L ataca a distancia
+    pasoEl.textContent="Ataca (cuchillos)";
+    await jugar(L,"cuchillos",{3:()=>disparar(L,R,"cuchillo",22),6:()=>disparar(L,R,"cuchillo",22)});
+    L.anim="idle";pasoEl.textContent="Vuelve";
+    await espera(900);await tween(R,R.x,R.base,300,true);
+    // 4 · recibe daño: R dispara
+    pasoEl.textContent="Recibe daño (flecha del rival)";
+    await jugar(R,"arco",{6:()=>disparar(R,L,"flecha",35)});
+    R.anim="idle";await espera(1100);await tween(L,L.x,L.base,300,true);
+    pasoEl.textContent="Idle";await espera(1400);
+  }
+}
+
+function avanzar(p,dt){
+  const A=ANIM[p.anim];p.t+=dt;
+  while(p.t>=A.ms[p.f]){p.t-=A.ms[p.f];p.f++;
+    if(p.f>=12){if(A.loop||!p.fin){p.f=0;}else{p.f=11;const r=p.fin;p.fin=null;r();return;}}
+    if(p.cb&&p.cb[p.f])p.cb[p.f]();}
+  p.flash=Math.max(0,p.flash-dt/180);
+}
+
+function dibujarLuchador(p){
+  const A=ANIM[p.anim],img=HOJA[A.hoja];if(!img.naturalWidth)return;
+  const cw=img.naturalWidth/12,ch=img.naturalHeight/3;
+  octx.clearRect(0,0,CELDA,CELDA);octx.globalCompositeOperation="source-over";
+  octx.drawImage(img,p.f*cw,A.fila*ch,cw,ch,0,0,CELDA,CELDA);
+  if(p.flash>0){octx.globalCompositeOperation="source-atop";octx.fillStyle=`rgba(255,255,255,${.85*p.flash})`;octx.fillRect(0,0,CELDA,CELDA);}
+  // sombra
+  ctx.fillStyle="rgba(0,0,0,.22)";ctx.beginPath();ctx.ellipse(p.x,SUELO+2,58,10,0,0,7);ctx.fill();
+  ctx.save();ctx.translate(p.x,SUELO);ctx.scale(p.dir,1);
+  ctx.drawImage(off,-CELDA/2,-CELDA*SUELO_CEL);ctx.restore();
+}
+
+function dibujarEfectos(dt){
+  for(let i=efectos.length-1;i>=0;i--){const e=efectos[i];e.t+=dt;
+    if(e.tipo==="impacto"){const k=e.t/260;if(k>1){efectos.splice(i,1);continue;}
+      const r=(e.fuerte?70:50)*(.4+k);ctx.save();ctx.translate(e.x,e.y);ctx.globalAlpha=1-k;
+      ctx.strokeStyle="#fff6c8";ctx.lineWidth=6*(1-k)+2;
+      for(let j=0;j<10;j++){const a=j/10*Math.PI*2+.3;ctx.beginPath();ctx.moveTo(Math.cos(a)*r*.35,Math.sin(a)*r*.35);ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);ctx.stroke();}
+      ctx.fillStyle="#ffffff";ctx.beginPath();ctx.arc(0,0,r*.3*(1-k),0,7);ctx.fill();ctx.restore();}
+    else if(e.tipo==="num"){const k=e.t/900;if(k>1){efectos.splice(i,1);continue;}
+      ctx.save();ctx.globalAlpha=1-k*k;ctx.font=`900 ${e.fuerte?40:30}px system-ui`;ctx.textAlign="center";
+      ctx.lineWidth=6;ctx.strokeStyle="#2a1020";ctx.fillStyle=e.fuerte?"#ff5a8a":"#ffd27a";
+      const y=e.y-50*k;ctx.strokeText(e.txt,e.x,y);ctx.fillText(e.txt,e.x,y);ctx.restore();}
+    else if(e.tipo==="polvo"){const k=e.t/450;if(k>1){efectos.splice(i,1);continue;}
+      e.x+=e.vx;ctx.fillStyle=`rgba(225,225,215,${.5*(1-k)})`;ctx.beginPath();ctx.arc(e.x,e.y-4-10*k,5+10*k,0,7);ctx.fill();}
+  }
+  for(let i=proy.length-1;i>=0;i--){const q=proy[i];q.x+=q.vx*dt/16;
+    ctx.save();ctx.translate(q.x,q.y);ctx.scale(Math.sign(q.vx),1);
+    if(q.tipo==="flecha"){ctx.strokeStyle="#6b4a2a";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-40,0);ctx.lineTo(10,0);ctx.stroke();
+      ctx.fillStyle="#d8dde3";ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(6,-6);ctx.lineTo(6,6);ctx.fill();
+      ctx.fillStyle="#e0e0e0";ctx.fillRect(-44,-5,8,10);}
+    else{ctx.rotate(performance.now()/40);ctx.fillStyle="#dfe5ec";ctx.fillRect(-12,-3,20,6);ctx.fillStyle="#3a2a2a";ctx.fillRect(-18,-3,7,6);}
+    ctx.restore();
+    ctx.strokeStyle="rgba(255,255,255,.35)";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(q.x-Math.sign(q.vx)*20,q.y);ctx.lineTo(q.x-Math.sign(q.vx)*70,q.y);ctx.stroke();
+    if(Math.abs(q.x-q.def.x)<40){proy.splice(i,1);golpear(q.def,q.danio,q.tipo==="flecha");}
+    else if(q.x<-50||q.x>W+50)proy.splice(i,1);}
+}
+
+let prev=performance.now();
+function frame(now){
+  const dt=Math.min(50,now-prev);prev=now;
+  avanzar(L,dt);avanzar(R,dt);
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle="#7a8188";ctx.fillRect(0,0,W,H);
+  const sx=shake?(Math.random()-.5)*shake:0,sy=shake?(Math.random()-.5)*shake:0;shake=Math.max(0,shake-dt*.05);
+  ctx.translate(sx,sy);
+  ctx.fillStyle="#6c7279";ctx.fillRect(-20,SUELO,W+40,H-SUELO+20);
+  ctx.strokeStyle="#5d636a";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-20,SUELO);ctx.lineTo(W+20,SUELO);ctx.stroke();
+  // el que ataca va delante
+  const orden=(L.anim!=="idle"&&L.anim!=="golpe")?[R,L]:[L,R];
+  orden.forEach(dibujarLuchador);
+  dibujarEfectos(dt);
+  requestAnimationFrame(frame);
+}
+Promise.all([HOJA.a.decode(),HOJA.b.decode()]).then(()=>{requestAnimationFrame(frame);guion();});
+</script>
+</main></body></html>
