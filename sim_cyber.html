@@ -23,14 +23,14 @@ const W=960,H=440,SUELO=370,CELDA=300,SUELO_CEL=174/180;
 function ajustar(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;}
 ajustar();addEventListener("resize",ajustar);
 
-const PIEZAS={completo:"Vestida entera",cuerpo:"Cuerpo base",pelo:"Pelo",camiseta:"Camiseta",pantalon:"Pantalón",calzado:"Calzado"};
+const PIEZAS={montado:"Montada por capas (sin petición)",completo:"Vestida entera (petición)",cuerpo:"Cuerpo base",pelo:"Pelo",camiseta:"Camiseta",pantalon:"Pantalón",calzado:"Calzado"};
 const ANIM={
   patada:{fila:0,ms:[200,110,120,80,60,180,40,200,80,90,100,260]},
   idle:{fila:1,ms:[140,120,120,140,120,120,140,120,120,120,120,140],loop:true},
   golpe:{fila:2,ms:[120,70,60,90,110,130,120,100,100,60,100,260]},
 };
 const HOJA={};for(const k in PIEZAS){HOJA[k]=new Image();HOJA[k].src="cyber/"+k+".webp";}
-const pieza={L:"completo",R:"completo"};
+const pieza={L:"montado",R:"completo"};
 
 for(const lado of ["L","R"]){const sel=document.getElementById("s"+lado);
   for(const k in PIEZAS){const o=document.createElement("option");o.value=k;o.textContent=PIEZAS[k];sel.appendChild(o);}
